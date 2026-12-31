@@ -31,8 +31,12 @@ export function App() {
     isStarting,
     isRecordingVideo,
     hasCameraStream,
+    recordingElapsedMs,
+    recordingLiveBytes,
     recordedVideoUrl,
     recordedVideoSize,
+    recordedFileExt,
+    recordedFilename,
     mediaError,
     calibration,
     hudReadout,
@@ -40,6 +44,7 @@ export function App() {
     stopMonitoring,
     startCalibration,
     cancelCalibration,
+    clearCalibrationResult,
     simulateFirework,
     clearMediaError,
   } = useFireworkEngine({
@@ -61,6 +66,18 @@ export function App() {
     clearMediaError();
     void startMonitoring(false);
   }, [clearMediaError, startMonitoring, updateSettings]);
+
+  const handleManualThresholdChange = useCallback(
+    (thresholdDb: number) => {
+      updateSettings({ thresholdDb });
+      clearCalibrationResult();
+    },
+    [clearCalibrationResult, updateSettings]
+  );
+
+  const handleTogglePeakDbOverlay = useCallback(() => {
+    updateSettings({ showPeakDbOverlay: !settings.showPeakDbOverlay });
+  }, [settings.showPeakDbOverlay, updateSettings]);
 
   return (
     <div className="min-h-screen lg:h-screen flex flex-col bg-[#0b0d10] text-[#ebeef2] lg:overflow-hidden">
@@ -92,6 +109,8 @@ export function App() {
               data={chartData}
               bucketMinutes={settings.bucketMinutes}
               totalCount={events.length}
+              showPeakDbOverlay={settings.showPeakDbOverlay}
+              onTogglePeakDbOverlay={handleTogglePeakDbOverlay}
               onChangeBucket={(bucketMinutes) => updateSettings({ bucketMinutes })}
               onExport={exportSession}
               onReset={resetSession}
@@ -106,8 +125,12 @@ export function App() {
               isStarting={isStarting}
               isRecordingVideo={isRecordingVideo}
               hasCameraStream={hasCameraStream}
+              recordingElapsedMs={recordingElapsedMs}
+              recordingLiveBytes={recordingLiveBytes}
               recordedVideoUrl={recordedVideoUrl}
               recordedVideoSize={recordedVideoSize}
+              recordedFileExt={recordedFileExt}
+              recordedFilename={recordedFilename}
               mediaError={mediaError}
               calibration={calibration}
               videoPreviewRef={videoPreviewRef}
@@ -115,6 +138,7 @@ export function App() {
               onRetryAudioOnly={handleRetryAudioOnly}
               onClearError={clearMediaError}
               onUpdateSettings={updateSettings}
+              onManualThresholdChange={handleManualThresholdChange}
               onStartCalibration={() => void startCalibration()}
               onCancelCalibration={cancelCalibration}
               onSimulateFirework={simulateFirework}

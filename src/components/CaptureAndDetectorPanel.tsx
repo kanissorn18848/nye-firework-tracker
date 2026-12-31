@@ -10,7 +10,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { CalibrationState, DetectorSettings } from '../types';
+import type { CalibrationState, DetectorSettings, VideoQuality } from '../types';
 
 interface CaptureAndDetectorPanelProps {
   settings: DetectorSettings;
@@ -18,8 +18,12 @@ interface CaptureAndDetectorPanelProps {
   isStarting: boolean;
   isRecordingVideo: boolean;
   hasCameraStream: boolean;
+  recordingElapsedMs: number;
+  recordingLiveBytes: number;
   recordedVideoUrl: string | null;
   recordedVideoSize: number;
+  recordedFileExt: 'mp4' | 'webm';
+  recordedFilename: string;
   mediaError: string | null;
   calibration: CalibrationState;
   videoPreviewRef: RefObject<HTMLVideoElement | null>;
@@ -27,15 +31,16 @@ interface CaptureAndDetectorPanelProps {
   onRetryAudioOnly: () => void;
   onClearError: () => void;
   onUpdateSettings: (patch: Partial<DetectorSettings>) => void;
+  onManualThresholdChange: (thresholdDb: number) => void;
   onStartCalibration: () => void;
   onCancelCalibration: () => void;
   onSimulateFirework: () => void;
 }
 
 const VOICE_PRESETS = [
-  { label: 'Open Window', value: 0.25 },
-  { label: 'Balanced', value: 0.36 },
-  { label: 'Closed Window', value: 0.48 },
+  { label: 'Open Window', value: 0.4 },
+  { label: 'Balanced', value: 0.55 },
+  { label: 'Closed Window', value: 0.68 },
 ];
 
 function formatBytes(bytes: number): string {
@@ -45,14 +50,27 @@ function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+function formatDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
 export function CaptureAndDetectorPanel({
   settings,
   isMonitoring,
   isStarting,
   isRecordingVideo,
   hasCameraStream,
+  recordingElapsedMs,
+  recordingLiveBytes,
   recordedVideoUrl,
   recordedVideoSize,
+  recordedFileExt,
+  recordedFilename,
   mediaError,
   calibration,
   videoPreviewRef,
@@ -60,6 +78,7 @@ export function CaptureAndDetectorPanel({
   onRetryAudioOnly,
   onClearError,
   onUpdateSettings,
+  onManualThresholdChange,
   onStartCalibration,
   onCancelCalibration,
   onSimulateFirework,
@@ -67,19 +86,29 @@ export function CaptureAndDetectorPanel({
   const calProgressPct = calibration.active
     ? Math.min(100, Math.max(0, ((5000 - calibration.remainingMs) / 5000) * 100))
     : 0;
+  const isLargeRecording = recordingLiveBytes > 250 * 1024 * 1024;
+
+  const setQuality = (videoQuality: VideoQuality) => {
+    onUpdateSettings({ videoQuality });
+  };
 
   return (
     <aside className="flex flex-col gap-3 min-h-0">
       {/* Capture Card */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#12161c] p-3.5 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
+      <section className="rounded-xl border border-white/[0.08] bg-[#12161c] p-3.5 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#cfd6e0]">
             Capture &amp; Recording
           </h2>
           {isRecordingVideo && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-400">
+            <span
+              id="status-recording-live"
+              className={`inline-flex items-center gap-1.5 font-mono-tabular text-[11px] font-medium ${
+                isLargeRecording ? 'text-amber-300' : 'text-red-400'
+              }`}
+            >
               <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-              REC
+              REC {formatDuration(recordingElapsedMs)} · {formatBytes(recordingLiveBytes)}
             </span>
           )}
         </div>
@@ -116,7 +145,7 @@ export function CaptureAndDetectorPanel({
         >
           <span className="flex items-center gap-2 text-xs font-medium text-[#d4dae3]">
             <Camera className="h-3.5 w-3.5 text-[#98a2b3]" />
-            Camera + Clip Recording (.webm)
+            Camera + Clip Recording
           </span>
           <span className="relative inline-flex h-5 w-9 shrink-0 items-center">
             <input
@@ -131,37 +160,79 @@ export function CaptureAndDetectorPanel({
           </span>
         </label>
 
-        {/* Compact Camera Preview */}
+        {/* Video Quality Selector + Preview */}
         {settings.cameraEnabled && (
-          <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-white/[0.08] bg-[#0c1015]">
-            <video
-              ref={videoPreviewRef}
-              muted
-              playsInline
-              autoPlay
-              className={`h-full w-full object-cover ${hasCameraStream ? 'opacity-100' : 'opacity-0'}`}
-            />
-            {!hasCameraStream && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center px-3">
-                <Camera className="h-5 w-5 text-[#586272]" />
-                <span className="text-[11px] text-[#7b8494]">
-                  Camera preview starts with monitoring
-                </span>
+          <>
+            <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
+              <span className="text-[#848d9d]">Video quality (preview/clip only)</span>
+              <div
+                className="inline-flex rounded border border-white/[0.08] bg-[#161b23] p-0.5"
+                role="group"
+                aria-label="Recording video quality"
+              >
+                <button
+                  id="btn-quality-720p"
+                  type="button"
+                  onClick={() => setQuality('720p')}
+                  className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                    settings.videoQuality === '720p'
+                      ? 'bg-amber-500 text-[#0b0d10]'
+                      : 'text-[#98a2b3] hover:text-[#ebeef2]'
+                  }`}
+                >
+                  720p
+                </button>
+                <button
+                  id="btn-quality-480p"
+                  type="button"
+                  onClick={() => setQuality('480p')}
+                  className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                    settings.videoQuality === '480p'
+                      ? 'bg-amber-500 text-[#0b0d10]'
+                      : 'text-[#98a2b3] hover:text-[#ebeef2]'
+                  }`}
+                >
+                  480p Saver
+                </button>
               </div>
-            )}
-          </div>
+            </div>
+
+            <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-white/[0.08] bg-[#0c1015]">
+              <video
+                ref={videoPreviewRef}
+                muted
+                playsInline
+                autoPlay
+                className={`h-full w-full object-cover ${hasCameraStream ? 'opacity-100' : 'opacity-0'}`}
+              />
+              {!hasCameraStream && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-center px-3">
+                  <Camera className="h-5 w-5 text-[#586272]" />
+                  <span className="text-[11px] text-[#7b8494]">
+                    Camera preview starts with monitoring
+                  </span>
+                </div>
+              )}
+            </div>
+          </>
         )}
 
-        {/* Download Recorded Clip (.webm) */}
+        {/* Download Recorded Clip (clearly distinguishes Previous Clip during active REC) */}
         {recordedVideoUrl && (
           <a
             id="btn-download-recording"
             href={recordedVideoUrl}
-            download={`nye-fireworks-clip-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`}
-            className="flex items-center justify-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20"
+            download={recordedFilename}
+            className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+              isRecordingVideo
+                ? 'border-white/[0.1] bg-[#161b23] text-[#98a2b3] hover:text-[#ebeef2] hover:bg-[#1d242f]'
+                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+            }`}
           >
             <Download className="h-3.5 w-3.5" />
-            Download Clip (.webm · {formatBytes(recordedVideoSize)})
+            {isRecordingVideo
+              ? `Previous Clip (.${recordedFileExt} · ${formatBytes(recordedVideoSize)})`
+              : `Download Clip (.${recordedFileExt} · ${formatBytes(recordedVideoSize)})`}
           </a>
         )}
 
@@ -198,7 +269,7 @@ export function CaptureAndDetectorPanel({
       </section>
 
       {/* Detector Tuning & Calibration Card */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#12161c] p-3.5 flex flex-col gap-3 flex-1">
+      <section className="rounded-xl border border-white/[0.08] bg-[#12161c] p-3.5 flex flex-col gap-2.5 flex-1">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" />
@@ -206,6 +277,7 @@ export function CaptureAndDetectorPanel({
               Detection &amp; Voice Filter
             </h2>
           </div>
+          <span className="text-[10.5px] text-[#7b8494]">Audio-Only</span>
         </div>
 
         {/* Calibration + Simulate Action Buttons */}
@@ -257,14 +329,17 @@ export function CaptureAndDetectorPanel({
         )}
 
         {!calibration.active && calibration.lastResult && (
-          <div className="text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-2.5 py-1.5 font-mono-tabular">
+          <div
+            id="calibration-result-banner"
+            className="text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-2.5 py-1.5 font-mono-tabular"
+          >
             Calibrated: room peak {calibration.lastResult.peakDb} dB → threshold set to{' '}
             {calibration.lastResult.newThresholdDb} dB (+12 dB)
           </div>
         )}
 
         {/* Threshold Slider */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <label htmlFor="slider-threshold" className="font-medium text-[#cfd6e0]">
               Trigger Threshold
@@ -283,19 +358,19 @@ export function CaptureAndDetectorPanel({
             max={-4}
             step={1}
             value={settings.thresholdDb}
-            onChange={(e) => onUpdateSettings({ thresholdDb: Number(e.target.value) })}
+            onChange={(e) => onManualThresholdChange(Number(e.target.value))}
             className="studio-slider"
           />
           <p className="text-[11px] text-[#7b8494] leading-snug">
-            Requires +10 dB transient jump above the rolling 2s room floor.
+            Needs +10 dB above ambient floor &amp; +3.5 dB sharp onset (barrage-safe).
           </p>
         </div>
 
         {/* Voice Filter Sensitivity Slider */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <label htmlFor="slider-voice-filter" className="font-medium text-[#cfd6e0]">
-              Voice Filter Sensitivity
+              Voice Filter (Bass vs. Voice)
             </label>
             <span
               id="readout-voice-filter"
@@ -307,8 +382,8 @@ export function CaptureAndDetectorPanel({
           <input
             id="slider-voice-filter"
             type="range"
-            min={0.15}
-            max={0.7}
+            min={0.2}
+            max={0.85}
             step={0.01}
             value={settings.minLfShare}
             onChange={(e) => onUpdateSettings({ minLfShare: Number(e.target.value) })}
@@ -336,7 +411,7 @@ export function CaptureAndDetectorPanel({
         </div>
 
         {/* Cooldown / Refractory Slider */}
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between text-xs">
             <label htmlFor="slider-cooldown" className="font-medium text-[#cfd6e0]">
               Cooldown / Refractory
@@ -351,20 +426,20 @@ export function CaptureAndDetectorPanel({
           <input
             id="slider-cooldown"
             type="range"
-            min={200}
+            min={150}
             max={2000}
-            step={50}
+            step={25}
             value={settings.cooldownMs}
             onChange={(e) => onUpdateSettings({ cooldownMs: Number(e.target.value) })}
             className="studio-slider"
           />
           <p className="text-[11px] text-[#7b8494] leading-snug">
-            Prevents echoes and secondary crackles from double-counting.
+            Peak-picking + cooldown prevents echoes from double-counting.
           </p>
         </div>
 
         <div className="mt-auto pt-1 text-[10.5px] text-[#667085] border-t border-white/[0.06]">
-          Local-first · Audio stays on your device · Logs saved in localStorage
+          65 Hz high-pass hum filter · Audio-only detection · Saved locally
         </div>
       </section>
     </aside>

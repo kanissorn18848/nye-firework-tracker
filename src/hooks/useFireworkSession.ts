@@ -5,16 +5,20 @@ import type {
   FireworkEvent,
   FireworkSource,
   TimeBucketPoint,
+  VideoQuality,
 } from '../types';
 
-const STORAGE_KEY = 'nye-firework-tracker:v1';
+const STORAGE_KEY_V2 = 'nye-firework-tracker:v2';
+const STORAGE_KEY_V1 = 'nye-firework-tracker:v1';
 
 export const DEFAULT_SETTINGS: DetectorSettings = {
-  thresholdDb: -26,
-  minLfShare: 0.36,
-  cooldownMs: 600,
+  thresholdDb: -32,
+  minLfShare: 0.55,
+  cooldownMs: 350,
   bucketMinutes: 1,
   cameraEnabled: false,
+  videoQuality: '720p',
+  showPeakDbOverlay: true,
 };
 
 interface StoredSession {
@@ -41,36 +45,63 @@ function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+export function formatLocalFileTimestamp(date: Date): string {
+  const pad = (v: number) => String(v).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(
+    date.getHours()
+  )}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
+}
+
 function loadSession(): StoredSession {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return { events: [], settings: DEFAULT_SETTINGS };
+    const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<StoredSession>;
+      const events = Array.isArray(parsed.events) ? parsed.events.filter(isValidEvent) : [];
+      const s = parsed.settings;
+      const bucketMinutes: BucketSizeMinutes = s?.bucketMinutes === 5 ? 5 : 1;
+      const videoQuality: VideoQuality = s?.videoQuality === '480p' ? '480p' : '720p';
+      const settings: DetectorSettings = {
+        thresholdDb:
+          typeof s?.thresholdDb === 'number' && Number.isFinite(s.thresholdDb)
+            ? clamp(Math.round(s.thresholdDb), -72, -4)
+            : DEFAULT_SETTINGS.thresholdDb,
+        minLfShare:
+          typeof s?.minLfShare === 'number' && Number.isFinite(s.minLfShare)
+            ? clamp(s.minLfShare, 0.2, 0.85)
+            : DEFAULT_SETTINGS.minLfShare,
+        cooldownMs:
+          typeof s?.cooldownMs === 'number' && Number.isFinite(s.cooldownMs)
+            ? clamp(Math.round(s.cooldownMs), 150, 2000)
+            : DEFAULT_SETTINGS.cooldownMs,
+        bucketMinutes,
+        cameraEnabled: typeof s?.cameraEnabled === 'boolean' ? s.cameraEnabled : false,
+        videoQuality,
+        showPeakDbOverlay:
+          typeof s?.showPeakDbOverlay === 'boolean'
+            ? s.showPeakDbOverlay
+            : DEFAULT_SETTINGS.showPeakDbOverlay,
+      };
+      return { events, settings };
     }
-    const parsed = JSON.parse(raw) as Partial<StoredSession>;
-    const events = Array.isArray(parsed.events) ? parsed.events.filter(isValidEvent) : [];
-    const s = parsed.settings;
-    const bucketMinutes: BucketSizeMinutes = s?.bucketMinutes === 5 ? 5 : 1;
-    const settings: DetectorSettings = {
-      thresholdDb:
-        typeof s?.thresholdDb === 'number' && Number.isFinite(s.thresholdDb)
-          ? clamp(Math.round(s.thresholdDb), -72, -4)
-          : DEFAULT_SETTINGS.thresholdDb,
-      minLfShare:
-        typeof s?.minLfShare === 'number' && Number.isFinite(s.minLfShare)
-          ? clamp(s.minLfShare, 0.15, 0.7)
-          : DEFAULT_SETTINGS.minLfShare,
-      cooldownMs:
-        typeof s?.cooldownMs === 'number' && Number.isFinite(s.cooldownMs)
-          ? clamp(Math.round(s.cooldownMs), 200, 2000)
-          : DEFAULT_SETTINGS.cooldownMs,
-      bucketMinutes,
-      cameraEnabled: typeof s?.cameraEnabled === 'boolean' ? s.cameraEnabled : false,
-    };
-    return { events, settings };
+
+    // Gracefully migrate events from v1 while adopting upgraded v2 detector defaults
+    const rawV1 = window.localStorage.getItem(STORAGE_KEY_V1);
+    if (rawV1) {
+      const parsedV1 = JSON.parse(rawV1) as Partial<StoredSession>;
+      const events = Array.isArray(parsedV1.events) ? parsedV1.events.filter(isValidEvent) : [];
+      const s1 = parsedV1.settings;
+      const settings: DetectorSettings = {
+        ...DEFAULT_SETTINGS,
+        bucketMinutes: s1?.bucketMinutes === 5 ? 5 : 1,
+        cameraEnabled: typeof s1?.cameraEnabled === 'boolean' ? s1.cameraEnabled : false,
+      };
+      return { events, settings };
+    }
   } catch {
-    return { events: [], settings: DEFAULT_SETTINGS };
+    // Ignore storage read/parse errors
   }
+  return { events: [], settings: DEFAULT_SETTINGS };
 }
 
 function createId(): string {
@@ -119,7 +150,7 @@ export function useFireworkSession() {
   useEffect(() => {
     try {
       const payload: StoredSession = { events, settings };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(payload));
     } catch {
       // Ignore storage quota or private browsing errors
     }
@@ -205,9 +236,14 @@ export function useFireworkSession() {
 
     let earliestBucket: number | null = null;
     const bucketCounts = new Map<number, number>();
+    const bucketMaxDb = new Map<number, number>();
     for (const e of events) {
       const b = Math.floor(e.timestamp / bucketMs) * bucketMs;
       bucketCounts.set(b, (bucketCounts.get(b) ?? 0) + 1);
+      const prevMax = bucketMaxDb.get(b);
+      if (prevMax === undefined || e.peakDb > prevMax) {
+        bucketMaxDb.set(b, e.peakDb);
+      }
       if (earliestBucket === null || b < earliestBucket) {
         earliestBucket = b;
       }
@@ -224,6 +260,7 @@ export function useFireworkSession() {
         bucketStart: ts,
         timeLabel: bucketFormatter.format(ts),
         count: bucketCounts.get(ts) ?? 0,
+        maxPeakDb: bucketMaxDb.get(ts) ?? null,
       });
     }
     return points;
@@ -231,14 +268,16 @@ export function useFireworkSession() {
 
   const exportSession = useCallback(
     (format: 'json' | 'csv') => {
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const localStamp = formatLocalFileTimestamp(new Date());
       let blob: Blob;
       let filename: string;
 
       if (format === 'json') {
         const payload = {
           app: 'NYE Firework Tracker',
+          schemaVersion: 2,
           exportedAt: new Date().toISOString(),
+          localExportedAt: localStamp,
           timeZone,
           totalCount: events.length,
           settings,
@@ -257,7 +296,7 @@ export function useFireworkSession() {
           })),
         };
         blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-        filename = `nye-fireworks-session-${dateStr}.json`;
+        filename = `nye-fireworks-session-${localStamp}.json`;
       } else {
         const header = 'id,epoch_ms,iso_timestamp,local_time,source,peak_dbfs,lf_share_pct';
         const rows = events.map((e) => {
@@ -281,7 +320,7 @@ export function useFireworkSession() {
           ].join(',');
         });
         blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
-        filename = `nye-fireworks-session-${dateStr}.csv`;
+        filename = `nye-fireworks-session-${localStamp}.csv`;
       }
 
       const url = URL.createObjectURL(blob);

@@ -12,6 +12,7 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const monitoringRef = useRef(isMonitoring);
+  const displayGainRef = useRef(4.0);
 
   useEffect(() => {
     monitoringRef.current = isMonitoring;
@@ -53,6 +54,24 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
           : 0;
       const flashIntensity = flashRatio * flashRatio;
 
+      // Smooth adaptive auto-gain visual zoom (1x-12x) so indoor -35dB blasts fill the scope
+      const samples = frame.waveform;
+      const len = samples.length;
+      let framePeakAbs = 0;
+      for (let i = 0; i < len; i++) {
+        const a = Math.abs(samples[i]);
+        if (a > framePeakAbs) framePeakAbs = a;
+      }
+
+      const targetGain =
+        framePeakAbs > 0.0015
+          ? Math.max(1, Math.min(12, 0.7 / framePeakAbs))
+          : 4.0;
+      const currGain = displayGainRef.current;
+      const rate = targetGain < currGain ? 0.28 : 0.035;
+      const nextGain = currGain + (targetGain - currGain) * rate;
+      displayGainRef.current = nextGain;
+
       // Clear background
       ctx.fillStyle = '#0c1015';
       ctx.fillRect(0, 0, width, height);
@@ -69,7 +88,7 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
 
       const midY = height / 2;
 
-      // Subtle amplitude guide lines (no full grid mesh)
+      // Subtle amplitude guide lines
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 6]);
@@ -92,16 +111,14 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
       ctx.lineTo(width, midY);
       ctx.stroke();
 
-      // Waveform oscilloscope trace
-      const samples = frame.waveform;
-      const len = samples.length;
+      // Waveform oscilloscope trace with auto-gain scaling
       const amplitude = height * 0.43;
 
       ctx.beginPath();
       for (let i = 0; i < len; i++) {
         const x = (i / (len - 1)) * width;
-        const s = samples[i];
-        const y = midY - s * amplitude;
+        const scaled = Math.max(-0.98, Math.min(0.98, samples[i] * nextGain));
+        const y = midY - scaled * amplitude;
         if (i === 0) {
           ctx.moveTo(x, y);
         } else {
@@ -126,6 +143,11 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke();
+
+      // Subtle auto-gain indicator inside bottom-left corner
+      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = 'rgba(152, 162, 179, 0.78)';
+      ctx.fillText(`Auto ${nextGain.toFixed(1)}×`, 10, height - 8);
 
       // Corner launch-detected flash label
       if (flashIntensity > 0.05) {
@@ -169,21 +191,21 @@ export function WaveformCanvas({ audioFrameRef, isMonitoring }: WaveformCanvasPr
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#cfd6e0]">
             Waveform Analyzer
           </h2>
-          <span className="text-[11px] text-[#7b8494]">60fps Oscilloscope</span>
+          <span className="text-[11px] text-[#7b8494]">60fps Auto-Gain Scope</span>
         </div>
         <span className="font-mono-tabular text-[11px] text-[#7b8494]">
-          {isMonitoring ? 'Live Mic Input' : 'Idle · Ready to Simulate'}
+          {isMonitoring ? 'Live Mic (65 Hz HPF)' : 'Idle · Ready to Simulate'}
         </span>
       </div>
       <div
         ref={containerRef}
-        className="relative h-[126px] sm:h-[144px] w-full overflow-hidden rounded-lg border border-white/[0.07] bg-[#0c1015]"
+        className="relative h-[120px] sm:h-[136px] w-full overflow-hidden rounded-lg border border-white/[0.07] bg-[#0c1015]"
       >
         <canvas
           id="canvas-waveform"
           ref={canvasRef}
           className="block h-full w-full"
-          aria-label="Live audio waveform oscilloscope"
+          aria-label="Live audio waveform oscilloscope with auto-gain scaling"
         />
       </div>
     </section>

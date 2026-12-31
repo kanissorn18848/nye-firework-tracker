@@ -6,16 +6,16 @@ All audio, video recordings, and session logs stay on your device — no backend
 
 ## Core Features
 
-- **Audio & Optional Video Capture:** Start/Stop microphone monitoring using native Web Audio API (`AudioContext`, `AnalyserNode`), plus an optional toggle for camera preview and `MediaRecorder` `.webm` clip capture and download.
-- **Indoor Voice-Resistant Detection Engine:** Triggers only when all conditions pass:
-  - Loudness crosses the adjustable relative dBFS threshold.
-  - Sudden transient jump of at least `+10 dB` above the rolling 2-second noise floor.
-  - Low-frequency energy (`20–250 Hz`) meets the configurable Voice Filter Sensitivity cutoff (with Open Window / Balanced / Closed Window presets).
-  - Configurable refractory cooldown (`200–2000 ms`, default `600 ms`) prevents echo/crackle double-counts.
-- **5-Second Room Calibration:** Samples normal indoor background noise and talking for 5 seconds, then automatically sets the trigger threshold to `+12 dB` above the recorded peak.
+- **Audio-Only Detection Engine (Tuned for Real NYE Barrages):**
+  - Dual cascaded **65 Hz high-pass filters** (`BiquadFilterNode`) strip out indoor 50/60 Hz AC/fan hum before analysis without altering video recordings.
+  - **Asymmetric ambient floor** (fast downward release, slow `+0.4 dB/s` upward drift) + **200 ms local onset dip** & **3-frame peak-picking** so continuous midnight barrages don't blind the detector or double-count tails.
+  - **Bass-vs-Voice ratio (`70–350 Hz` vs. `600–3500 Hz`)** resists both indoor human speech and high-frequency firework crackles (Open Window / Balanced / Closed Window presets).
+  - Configurable refractory cooldown (`150–2000 ms`, default `350 ms`).
+- **5-Second Room Calibration:** Samples indoor background noise and talking (after the 65 Hz hum filter) for 5 seconds and automatically sets the trigger threshold to `+12 dB` above the peak.
 - **Simulate & Manual Controls:** Test visuals and charts before midnight with **Simulate Firework**, or use manual **+1** and **Undo** controls.
-- **60fps Night-Mode Visuals:** HTML5 Canvas oscilloscope with gold/crimson launch flash, segmented dBFS meter with peak-hold and synced threshold line, and live stats bar (total, local clock, current rate `/min`, peak minute).
-- **Local-Time Frequency Chart & Export:** Recharts bar chart with `1m` / `5m` bucket toggle, `localStorage` persistence, JSON/CSV timestamp export, and two-step reset confirmation.
+- **60fps Night-Mode Visuals & Diagnostics:** Auto-gain oscilloscope (`1×–12×`) with gold/crimson launch flash, threshold-relative dBFS meter with dashed `+10 dB` effective gate marker, 4-gate diagnostic strip (`Level`, `Onset`, `Voice`, `Ready`), and live stats bar.
+- **Optional Camera + Clip Recording:** Preview and record video alongside monitoring (`720p` / `480p Saver`), preferring seekable MP4 when supported by the browser with WebM fallback, live `REC` timer & file size, and local-timezone filenames.
+- **Local-Time Frequency Chart & Export:** Recharts `ComposedChart` with clean rounded ticks, toggleable **Peak dB** loudness overlay, `1m` / `5m` buckets, `localStorage` persistence, local-timestamped JSON/CSV export, and two-step reset confirmation.
 
 ## Local Development
 
