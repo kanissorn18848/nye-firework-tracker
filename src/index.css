@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #0b0d10;
+  --bg-panel: #12161c;
+  --bg-control: #181e27;
+  --bg-control-hover: #202834;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #ebeef2;
+  --text-secondary: #98a2b3;
+  --text-muted: #667085;
+  --accent-amber: #f59e0b;
+  --accent-gold: #fbbf24;
+  --accent-crimson: #ef4444;
+  --accent-emerald: #10b981;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision night-mode range sliders */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #232a35;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45);
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 2px solid #0b0d10;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type='range'].studio-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+  background: #fcd34d;
+}
+
+input[type='range'].studio-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  border: 2px solid #0b0d10;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type='range'].studio-slider:hover::-moz-range-thumb {
+  transform: scale(1.1);
+  background: #fcd34d;
+}
+
+/* Subtle custom scrollbars for smaller viewports */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b0d10;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #28313e;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4657;
+}
